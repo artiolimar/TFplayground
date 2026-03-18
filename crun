@@ -1,0 +1,86 @@
+#!/bin/bash
+
+## crun = Cluster Run
+
+## command line arguments
+##
+
+POSITIONAL_ARGS=()
+SHOW=""
+
+# help
+if [ "$1" = "" ]; then
+	echo
+	echo "Dispatch and run a generic script over a cluster."
+	echo
+	echo " $0 -h|--help          display a more detailed help"
+	echo
+	exit 0
+fi
+
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help)
+			echo
+			echo "Dispatch and run a generic script over a cluster."
+			echo
+			echo "Usage:"
+			echo " $0 -h|--help          display this help"
+			echo " $0 [options] script   dispatch a script to cluster"
+			echo
+			echo "Options:"
+			echo "-q, --quiet            suppress echo to screen"
+			exit 0
+      ;;
+    -q|--quiet)
+      shift
+			SHOW="no"
+      ;;
+    -*|--*)
+      echo "Unknown option $1"
+      exit 1
+      ;;
+    *)
+      POSITIONAL_ARGS+=("$1") # save positional arg
+      shift # past argument
+      ;;
+  esac
+done
+
+set -- "${POSITIONAL_ARGS[@]}" # restore positional parameters
+
+## script (and its arguments) to dispatch
+CMD="$@"
+
+mayecho() {
+	if [ "$SHOW" != "no" ]; then
+		echo "$@"
+	fi
+}
+
+CLUSTER_PEERS=($(cat ./hosts.list | awk '{print $2}'))
+
+MASTER=${CLUSTER_PEERS[0]}
+NODES=${CLUSTER_PEERS[@]:1}
+
+## dispatch command to nodes
+##
+for n in $NODES; do
+	mayecho -e "$n:\tjob sending"
+	./rrun "$n"  "$CMD"
+	mayecho -e "$n:\tjob sent"
+done
+
+mayecho -e "$MASTER:\tjob sending"
+
+if [ "$SHOW" != "no" ]; then
+	echo -e "$MASTER:\tjob output"
+	WORDTOREMOVE="nohup"
+	CMD=${CMD//"$WORDTOREMOVE"/}
+	vagrant ssh $MASTER -c "$CMD 2> /vagrant/$MASTER.err" | tee "./$MASTER.out"
+	echo -e "$MASTER:\tjob sent"
+else
+	./rrun "$n"  "$CMD"
+	# echo -e "$MASTER:\tjob sent" # for debugging
+fi
